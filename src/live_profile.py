@@ -105,6 +105,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--pretty", action="store_true", help="indent the JSON output")
     p.add_argument("--headless", action="store_true",
                    help="test only: run without a window (no login possible)")
+    p.add_argument("--dump", metavar="FILE", default=None,
+                   help="save the HTML of #sec-bulletin to FILE and exit (for diagnosis)")
     return p.parse_args(argv)
 
 
@@ -184,6 +186,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Timeout after {args.timeout}s: #sec-bulletin did not appear "
                       f"(last state: {state}).", file=sys.stderr)
                 return 2
+
+            if args.dump:
+                html = page.evaluate("() => document.querySelector('#sec-bulletin').outerHTML")
+                out = Path(args.dump).expanduser()
+                out.write_text(html or "", encoding="utf-8")
+                print(f"Saved #sec-bulletin HTML to {out} ({len(html or '')} characters).")
+                return 0
 
             page.evaluate(reader_js)
             result = page.evaluate("() => window.p6Extract()")

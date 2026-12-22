@@ -58,6 +58,25 @@
     return out;
   }
 
+  // Find a capture attribute on the root, its ancestors, its descendants, or the page.
+  function findCaptureAttr(name, root) {
+    const own = root.getAttribute(name);
+    if (own && own.trim()) return { value: own.trim(), where: root.tagName.toLowerCase() + (root.id ? '#' + root.id : '') };
+    const up = root.parentElement ? root.parentElement.closest(`[${name}]`) : null;
+    if (up && up.getAttribute(name).trim()) {
+      return { value: up.getAttribute(name).trim(), where: up.tagName.toLowerCase() + (up.id ? '#' + up.id : '') };
+    }
+    const down = root.querySelector(`[${name}]`);
+    if (down && down.getAttribute(name).trim()) {
+      return { value: down.getAttribute(name).trim(), where: down.tagName.toLowerCase() + (down.id ? '#' + down.id : '') };
+    }
+    const any = document.querySelector(`[${name}]`);
+    if (any && any.getAttribute(name).trim()) {
+      return { value: any.getAttribute(name).trim(), where: any.tagName.toLowerCase() + (any.id ? '#' + any.id : '') };
+    }
+    return null;
+  }
+
   function attrIn(block, name) {
     if (block.getAttribute(name)) return block.getAttribute(name).trim();
     const el = block.querySelector(`[${name}]`);
@@ -138,10 +157,26 @@
   function once() {
     const root = document.querySelector("#sec-bulletin");
     if (!root) return { error: "#sec-bulletin introuvable" };
-    const captureBefore = root.getAttribute("data-capture") || null;
-    const observedRaw = root.getAttribute("data-observed") || null;
-    const observed = parseUtc(observedRaw);
-    if (!captureBefore) return { error: "data-capture absent sur #sec-bulletin" };
+    const captureBefore = findCaptureAttr("data-capture", root);
+    const observedAttr = findCaptureAttr("data-observed", root);
+    const observed = parseUtc(observedAttr ? observedAttr.value : null);
+    if (!captureBefore) {
+      const ids = Array.from(root.querySelectorAll("[id]"))
+        .slice(0, 25)
+        .map((n) => n.tagName.toLowerCase() + "#" + n.id + (n.getAttribute("aria-label") ? "[" + n.getAttribute("aria-label") + "]" : ""));
+      const rootAttrs = Array.from(root.attributes).map((a) => a.name + "=" + a.value);
+      return {
+        error: "data-capture introuvable",
+        diagnostic: {
+          root: root.tagName.toLowerCase() + (root.id ? "#" + root.id : ""),
+          root_attrs: rootAttrs,
+          parent: root.parentElement ? root.parentElement.tagName.toLowerCase() + (root.parentElement.id ? "#" + root.parentElement.id : "") : null,
+          descendant_ids: ids,
+          has_capture_anywhere: !!document.querySelector("[data-capture]"),
+          has_observed_anywhere: !!document.querySelector("[data-observed]"),
+        },
+      };
+    }
     if (!observed) return { error: "data-observed absent ou illisible" };
 
     const retained = [];
@@ -156,8 +191,9 @@
       else rejected.push({ bloc: c.bloc, version: c.version, raison: reason });
     }
 
-    const captureAfter = root.getAttribute("data-capture") || null;
-    if (captureAfter !== captureBefore) return { changed: true, captureBefore, captureAfter };
+    const captureAfterAttr = findCaptureAttr("data-capture", root);
+    const captureAfter = captureAfterAttr ? captureAfterAttr.value : null;
+    if (captureAfter !== captureBefore.value) return { changed: true, captureBefore: captureBefore.value, captureAfter };
 
     const distinct = new Map();
     for (const c of retained) {
@@ -192,7 +228,7 @@
       schema: SCHEMA,
       etat,
       texte,
-      capture: captureBefore,
+      capture: captureBefore.value,
       manche: root.getAttribute("data-manche") || root.getAttribute("data-round") || null,
       observed: fmtUtc(observed),
       preuve,
