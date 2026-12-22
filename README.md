@@ -41,6 +41,24 @@ python3 -m venv .venv
 
 The reader touches only `#sec-bulletin` in the rendered DOM. It reads `data-capture` and `data-observed`, re-reads `data-capture` after parsing, and retries if the 30-minute renewal replaced the round. It makes no network call, copies no session and sends nothing to a third party.
 
+### Option 2 prototype — automatic read from a Chrome profile
+
+`src/live_profile.py` opens the P6 page in a normal Chrome window with a dedicated persistent profile, waits for `#sec-bulletin`, runs the same reader and prints the JSON. No password is typed, no cookie is copied and the verification page is never solved: if it appears, the script asks you to complete it in the window and keeps waiting.
+
+```bash
+.venv/bin/pip install -r requirements-live.txt
+.venv/bin/playwright install chromium   # only if Chrome is not installed
+.venv/bin/python src/live_profile.py --pretty
+```
+
+- First run: log in by hand in the window. The profile keeps the session for later runs, until the site session expires.
+- Default profile folder: `~/.config/p6-chrome-profile` (Linux), `~/Library/Application Support/p6-chrome-profile` (macOS), `%LOCALAPPDATA%\p6-chrome-profile` (Windows). Change it with `--profile-dir` or `P6_PROFILE_DIR`.
+- The script refuses the daily Chrome profile folder. Chrome 136+ ignores automation flags there, and that folder holds your personal data.
+- Exit codes: `0` result printed, `2` timeout (login or check not done), `1` error.
+- One page load per run. `--url`, `--timeout`, `--channel` and `--headless` exist for tests and tuning.
+
+Chrome 136+ does not allow automation on the daily profile. That is why the script uses its own persistent profile: log in once by hand, then the session is reused without copying cookies.
+
 ## How the extractor works
 
 **Metadata first, DOM position never.** The 8 snapshots use different layouts (`article`, `figure`, `li`, `section`, `div`, `aside`). The parser ignores tag names and CSS classes. It treats every `id="bloc-*"` element as a candidate block (with a fallback for unseen layouts that carry metadata without a `bloc-*` id).
@@ -164,11 +182,13 @@ Our baseline decision matches the file's `decision` column on 160/160 rows, so t
 ```
 src/extract.py        offline snapshot extractor (BeautifulSoup)
 src/live_reader.js    live DevTools reader for #sec-bulletin
+src/live_profile.py   Option 2 prototype: Chrome profile + live reader
 src/audit_csv.py      anti-scraping rule audit
 src/schema.json       result schema
 data/snapshots/       01.html – 08.html practice snapshots
 data/logs/visites.csv synthetic visits
 tests/test_snapshots.py
+tests/test_live_profile.py   control-flow checks for live_profile.py (fake browser)
 ```
 
 ## External assistance disclosure

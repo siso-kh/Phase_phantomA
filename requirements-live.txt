@@ -1,0 +1,3 @@
+# Option 2 prototype only (src/live_profile.py).
+# The offline extractor and audit need only requirements.txt.
+playwright>=1.49
