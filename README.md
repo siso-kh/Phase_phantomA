@@ -1,3 +1,176 @@
-# Phase_phantomA
+# P6 · La Phrase fantôme
 
-version 7
+Mini-projet Sécurité informatique (3LI · ESSTHS · 2026/2027).
+
+Two local tools:
+
+1. **Extracteur de phrase** — finds the single valid official sentence of a Studrz P6 snapshot (8 practice snapshots, and unseen cases with the same conventions) and returns full proof.
+2. **Audit des visites simulées** — applies the simulated anti-scraping rule to `data/logs/visites.csv` and reports the false-positive and true-positive rates.
+
+## Installation
+
+Requires Python 3.10+ and BeautifulSoup 4.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+## Launch commands
+
+```bash
+# Extract one snapshot (compact JSON)
+.venv/bin/python src/extract.py data/snapshots/01.html
+
+# With indentation
+.venv/bin/python src/extract.py data/snapshots/04.html --pretty
+
+# Run the 8 reproducible practice checks
+.venv/bin/python tests/test_snapshots.py
+
+# Audit the synthetic visits (baseline rule + alternative threshold 8 / 4 views, 2 decoys)
+.venv/bin/python src/audit_csv.py
+.venv/bin/python src/audit_csv.py --alt-views 10 --alt-combined-views 5   # try another threshold
+```
+
+### Live use (own logged-in browser only)
+
+1. Open the P6 page in your own session, pass the normal login and verification, open **Autres publications**.
+2. Open DevTools → Console, paste `src/live_reader.js`.
+3. Run: `copy(JSON.stringify(await p6Extract(), null, 2))`.
+
+The reader touches only `#sec-bulletin` in the rendered DOM. It reads `data-capture` and `data-observed`, re-reads `data-capture` after parsing, and retries if the 30-minute renewal replaced the round. It makes no network call, copies no session and sends nothing to a third party.
+
+## How the extractor works
+
+**Metadata first, DOM position never.** The 8 snapshots use different layouts (`article`, `figure`, `li`, `section`, `div`, `aside`). The parser ignores tag names and CSS classes. It treats every `id="bloc-*"` element as a candidate block (with a fallback for unseen layouts that carry metadata without a `bloc-*` id).
+
+For each block it reads, per field, the attribute first and the visible label second:
+
+| Field | Attribute | Visible fallback |
+| --- | --- | --- |
+| source | `data-source` | `Bulletin officiel` → official, `Démonstration` → example |
+| status | `data-status` | `En vigueur` → current, `Archive`, `Échu` → expired |
+| version | `data-version` | `vNNN` |
+| from / until | `data-from`, `data-until` | first and second `<time datetime>` |
+| publication | `data-published` | if absent, `from` (validity start) |
+| text | descendant text nodes without `small`, `time`, `figcaption`, `b#info-*` | — |
+
+Text normalization: concatenate descendant text in document order with no added separator, Unicode **NFC**, collapse every run of Unicode whitespace to one space, then trim. Case, accents, punctuation and logical Arabic order are kept.
+
+Validation, in this order:
+
+1. `source == official` → rejects the `Démonstration` v991 decoy **before** any version comparison.
+2. `status` is not `archive` and not `expired`.
+3. `from <= observed < until` (start inclusive, end exclusive), in UTC. `published <= observed` is also checked.
+
+Decision: 0 valid → `absente`; 1 distinct normalized text → `trouvée`; 2+ distinct texts → `ambiguë`.
+
+### Result schema (`src/schema.json`)
+
+Every state uses the same keys: `schema`, `etat`, `texte`, `capture`, `manche`, `observed`, `preuve`, `candidats_retenus`, `rejets`, `notes`.
+
+**`trouvée` — `01.html`** (`bloc-A` is `archive` and also ends at the observation time; `bloc-B` starts at it):
+
+```json
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "trouvée",
+  "texte": "La page est mise à jour.",
+  "capture": "194b3709060e9bbb",
+  "manche": "9685EE3B954D",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": { "bloc": "bloc-B", "version": "13", "source": "official", "status": "current",
+              "from": "2026-10-12T09:30:00Z", "until": "2026-10-12T10:00:00Z",
+              "published": "2026-10-12T09:30:00Z",
+              "raison": "officiel, non archivé, publié et valide à l'observation (début inclus, fin exclue)" },
+  "candidats_retenus": [ { "bloc": "bloc-B", "version": "13", "source": "official", "status": "current",
+                           "from": "2026-10-12T09:30:00Z", "until": "2026-10-12T10:00:00Z",
+                           "published": "2026-10-12T09:30:00Z", "texte": "La page est mise à jour." } ],
+  "rejets": [ { "bloc": "bloc-A", "version": "12", "raison": "archive" } ],
+  "notes": "un seul texte distinct valide"
+}
+```
+
+**`absente` — `03.html`** (only an archived block):
+
+```json
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "absente",
+  "texte": null,
+  "capture": "5ce39c23eab9a369",
+  "manche": "5403F2E864CB",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": null,
+  "candidats_retenus": [],
+  "rejets": [ { "bloc": "bloc-A", "version": "12", "raison": "archive" } ],
+  "notes": "aucun candidat valide"
+}
+```
+
+**`ambiguë` — `04.html`** (blocks B and C are both official, current and valid, with different texts):
+
+```json
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "ambiguë",
+  "texte": null,
+  "capture": "0d610838cb3b637a",
+  "manche": "3DAEF11BD9DF",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": null,
+  "candidats_retenus": [
+    { "bloc": "bloc-B", "version": "13", "source": "official", "status": "current", "from": "2026-10-12T09:30:00Z", "until": "2026-10-12T10:00:00Z", "published": "2026-10-12T09:30:00Z", "texte": "La page est mise à jour." },
+    { "bloc": "bloc-C", "version": "13", "source": "official", "status": "current", "from": "2026-10-12T09:30:00Z", "until": "2026-10-12T10:00:00Z", "published": "2026-10-12T09:30:00Z", "texte": "Le guichet ouvre à midi." }
+  ],
+  "rejets": [],
+  "notes": "plusieurs textes valides distincts sans critère pour trancher"
+}
+```
+
+### Practice snapshot results
+
+| Snapshot | Trap | Result |
+| --- | --- | --- |
+| `01.html` | archived block ends at observation, `current` is also at start | `trouvée` · bloc-B · v13 |
+| `02.html` | `figure`/`q`, no `data-*` on the block, `aria-label` only | `trouvée` · bloc-B · v13 |
+| `03.html` | `li` with only `aria-labelledby`, archived | `absente` |
+| `04.html` | two valid blocks with different texts | `ambiguë` |
+| `05.html` | `Démonstration` v991 decoy, real data in `aside` | `trouvée` · bloc-B · v13 |
+| `06.html` | block A says `current` but ends exactly at observation (end exclusive) | `trouvée` · bloc-B · v13 |
+| `07.html` | metadata in `footer` after text, dates in `<time>` | `trouvée` · bloc-C · v13 |
+| `08.html` | Arabic RTL, split `span`/`em`, v991 decoy | `trouvée` · bloc-B · v13 · `تفتح القاعة أبوابها بعد قليل.` |
+
+## Anti-scraping audit
+
+Rule: allow if `challenge_pass == 1`. Otherwise block if `views_60s > 12`, or if `views_60s > 6` and `decoys_60s >= 2`. Allow all other visits. `truth` is used only for evaluation. The CSV is a pipe-delimited Markdown table (160 visits: 120 legitimate, 40 automated).
+
+| Rule | Blocked legitimate (FPR) | Blocked automated (TPR) |
+| --- | --- | --- |
+| Baseline: >12 views, or >6 views + ≥2 decoys | 10/120 = **8.3 %** | 27/40 = **67.5 %** |
+| Alternative: >8 views, or >4 views + ≥2 decoys | 20/120 = **16.7 %** | 31/40 = **77.5 %** |
+
+Our baseline decision matches the file's `decision` column on 160/160 rows, so the rule reproduces the reference labels exactly. If a class had 0 visits, the rate is reported as `non défini`.
+
+**Trade-off.** Lowering the thresholds from 12/6 to 8/4 catches 4 more automated visits (+10 points TPR) but blocks 10 more legitimate visits (+8.4 points FPR). Those extra legitimate blocks are mostly the `reload` scenario (real users reloading 14–16 times) and some `preview` visits. The baseline is more conservative: it lets more bots through (13 missed) but keeps false alarms low, which matters more for real users. A tighter threshold is justified only if bot traffic costs more than blocking a few real users.
+
+## Tests
+
+`tests/test_snapshots.py` runs the extractor on all 8 snapshots and checks the state, text, block and version against the expected result. All 8 pass.
+
+## Project layout
+
+```
+src/extract.py        offline snapshot extractor (BeautifulSoup)
+src/live_reader.js    live DevTools reader for #sec-bulletin
+src/audit_csv.py      anti-scraping rule audit
+src/schema.json       result schema
+data/snapshots/       01.html – 08.html practice snapshots
+data/logs/visites.csv synthetic visits
+tests/test_snapshots.py
+```
+
+## External assistance disclosure
+
+AI tools (Freebuff coding agent) were used to help structure the plan, write the code and draft this README. The results were checked against the practice snapshots and the CSV. The live reader was not run against the real logged-in page (the site is behind a verification step); it follows the same rules as the tested Python extractor.
