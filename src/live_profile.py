@@ -36,7 +36,16 @@ LOCK_NAMES = ("SingletonLock", "lockfile")
 # JS probes: only reads the page state. No click, no form fill.
 STATE_JS = """
 () => {
-  if (document.querySelector('#sec-bulletin')) return 'ready';
+  const sec = document.querySelector('#sec-bulletin');
+  if (sec) {
+    // Ready only when the section has content. The site fills it with script
+    // after the page load, or after a tab is opened.
+    const filled = (sec.textContent || '').trim().length > 0
+      || sec.children.length > 0
+      || sec.hasAttribute('data-capture')
+      || !!document.querySelector('[data-capture]');
+    if (filled) return 'ready';
+  }
   const title = (document.title || '').toLowerCase();
   const challenge = title.includes('just a moment')
     || title.includes('attention required')
@@ -47,6 +56,37 @@ STATE_JS = """
   if (challenge) return 'check';
   if (document.querySelector('input[type="password"]')) return 'login';
   return 'loading';
+}
+"""
+
+DUMP_JS = """
+() => {
+  const cut = (s, n) => (s || '').slice(0, n);
+  const sec = document.querySelector('#sec-bulletin');
+  const root = sec || document.body;
+  const labels = (sel) => Array.from(document.querySelectorAll(sel)).map((el) => ({
+    tag: el.tagName.toLowerCase(),
+    id: el.id || null,
+    text: cut((el.textContent || '').replace(/\\s+/gu, ' ').trim(), 80),
+    attrs: Array.from(el.attributes).map((a) => a.name).filter((n) => n !== 'value'),
+  })).slice(0, 60);
+  return {
+    title: document.title || '',
+    ready_state: document.readyState,
+    section_found: !!sec,
+    section_attrs: sec ? Array.from(sec.attributes).map((a) => a.name + '=' + a.value) : [],
+    section_html: cut(root ? root.outerHTML : '', 12000),
+    section_len: root ? (root.outerHTML || '').length : 0,
+    blocs: Array.from(document.querySelectorAll('[id^="bloc-"]')).map((el) => ({
+      id: el.id,
+      attrs: Array.from(el.attributes).map((a) => a.name + '=' + a.value),
+      html: cut(el.outerHTML, 3000),
+    })),
+    buttons: labels('button, [role="tab"], [role="button"], summary'),
+    links: labels('a[href]'),
+    headings: labels('h1, h2, h3, h4'),
+    ids: Array.from(document.querySelectorAll('[id]')).map((el) => el.id).slice(0, 150),
+  };
 }
 """
 
@@ -106,7 +146,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--headless", action="store_true",
                    help="test only: run without a window (no login possible)")
     p.add_argument("--dump", metavar="FILE", default=None,
-                   help="save the HTML of #sec-bulletin to FILE and exit (for diagnosis)")
+                   help="save a JSON diagnosis report to FILE and exit")
+    p.add_argument("--wait-content", type=int, default=60,
+                   help="seconds to wait for #sec-bulletin to get content "
+                        "(default: %(default)s)")
     return p.parse_args(argv)
 
 
@@ -164,9 +207,17 @@ def main(argv: list[str] | None = None) -> int:
             page = context.pages[0] if context.pages else context.new_page()
             page.goto(args.url, wait_until="domcontentloaded", timeout=60_000)
 
-            deadline = time.monotonic() + args.timeout
+            started = time.monotonic()
+            deadline = started + args.timeout
+            dump_at = started + args.wait_content
             state = "loading"
             while time.monotonic() < deadline:
+                if args.dump and time.monotonic() >= dump_at:
+                    report = page.evaluate(DUMP_JS)
+                    out = Path(args.dump).expanduser()
+                    out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+                    print(f"Saved diagnosis report to {out}")
+                    return 0
                 if page.is_closed():
                     print("The browser window was closed before #sec-bulletin appeared.",
                           file=sys.stderr)
@@ -177,6 +228,12 @@ def main(argv: list[str] | None = None) -> int:
                     time.sleep(2)
                     continue
                 if state == "ready":
+                    if args.dump:
+                        report = page.evaluate(DUMP_JS)
+                        out = Path(args.dump).expanduser()
+                        out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+                        print(f"Saved diagnosis report to {out}")
+                        return 0
                     break
                 if state in MESSAGES and state not in shown:
                     print(MESSAGES[state], file=sys.stderr)
@@ -186,13 +243,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Timeout after {args.timeout}s: #sec-bulletin did not appear "
                       f"(last state: {state}).", file=sys.stderr)
                 return 2
-
-            if args.dump:
-                html = page.evaluate("() => document.querySelector('#sec-bulletin').outerHTML")
-                out = Path(args.dump).expanduser()
-                out.write_text(html or "", encoding="utf-8")
-                print(f"Saved #sec-bulletin HTML to {out} ({len(html or '')} characters).")
-                return 0
 
             page.evaluate(reader_js)
             result = page.evaluate("() => window.p6Extract()")
