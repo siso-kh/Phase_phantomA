@@ -64,7 +64,7 @@ Files:
 - `extension/reader.js` — reader core; sets `window.p6Extract` (same rules as `src/live_reader.js`).
 - `extension/content.js` — waits for `#sec-bulletin` (DOM observer + 2.5 s timer), shows the panel, copies the JSON.
 
-Real run check (Dec 22, 2026): the reader returned `trouvée` · `Bring a bowl for the olives.` · `bloc-C`, and rejected blocks A–E for the expected reasons (archive, example ×2, expired window). The extension was checked with `node --check` and a manifest JSON check in the sandbox; it was not loaded in a real Chrome window there (no browser libraries in the sandbox).
+Real run check (Dec 22, 2026): the manual DevTools reader returned `trouvée` · `Bring a bowl for the olives.` · `bloc-C`, and rejected blocks A–E for the expected reasons (archive, example ×2, expired window). The extension was then loaded unpacked in the user's normal Chrome and worked: the panel showed the JSON and copied it to the clipboard. In the build sandbox the extension code only passed `node --check` and a manifest JSON check (no browser libraries there).
 
 ### Live use (own logged-in browser only, manual DevTools)
 

@@ -32,6 +32,6 @@ A new capture (round renewal) updates the panel and copies the new JSON again.
 - `reader.js` — reader core; sets `window.p6Extract(maxTries, waitMs)`.
 - `content.js` — waits for `#sec-bulletin` (DOM observer + 2.5 s timer), builds the panel, copies the JSON.
 
-## Not checked here
+## Test record
 
-The extension code passed `node --check` and a manifest JSON check. It was not loaded in Chrome in the build sandbox (the sandbox has no browser libraries). Reload the extension from `chrome://extensions` after you change a file.
+The extension code passed `node --check` and a manifest JSON check in the build sandbox (no browser there). On Dec 22, 2026 the extension was loaded unpacked in the user's normal Chrome and read the live P6 page: the panel showed the JSON and copied it to the clipboard. Reload the extension from `chrome://extensions` after you change a file.

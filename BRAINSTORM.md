@@ -58,7 +58,8 @@ click or solve on the check page. Permissions: `clipboardWrite` only.
 
 Limit: one manual step remains: open the page (and log in when the session
 expires). No DevTools, no script window, no copy-paste of the reader code.
-Built in `extension/`.
+Built in `extension/` and tested in the user's normal Chrome on Dec 22, 2026:
+it showed the JSON panel and copied the result.
 
 ## Option 3 — Saved page drop folder (no extra visit)
 
