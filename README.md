@@ -33,7 +33,40 @@ python3 -m venv .venv
 .venv/bin/python src/audit_csv.py --alt-views 10 --alt-combined-views 5   # try another threshold
 ```
 
-### Live use (own logged-in browser only)
+### Chrome extension — live read in your normal Chrome (recommended)
+
+The folder `extension/` holds a small Manifest V3 extension for your normal Chrome. Your browser makes the requests, so the Cloudflare bot check does not see an automated browser. You log in and pass the check by hand as usual. The extension then reads `#sec-bulletin`, shows the JSON in a small panel at the bottom right, and copies it to the clipboard once per capture (a new capture is copied again).
+
+Install once:
+
+1. Open `chrome://extensions` in Chrome.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `extension/` folder.
+
+Use:
+
+1. Open `https://essths.studrz.com/securite/phrase-fantome` in the same Chrome window.
+2. Log in and pass the check by hand. Open **Autres publications** if the page shows it.
+3. The panel appears when the bulletin fills. The JSON is already in your clipboard (status `Copied to clipboard`). If the status says `Press Copy`, click **Copy**.
+
+Rules respected by the extension:
+
+- It reads only `#sec-bulletin` in the page DOM, through `extension/reader.js` (the same rule engine as `src/live_reader.js`).
+- It makes no network call: no `fetch`, no `XMLHttpRequest`, no image or beacon. There is no background service worker and no remote code.
+- It does not read cookies, `localStorage`, or the page session.
+- It never clicks, fills or solves the login or verification page. It only adds its own panel.
+- Permissions: `clipboardWrite` only. Content script host match: `https://essths.studrz.com/*`.
+- No data leaves the page.
+
+Files:
+
+- `extension/manifest.json` — extension manifest (MV3).
+- `extension/reader.js` — reader core; sets `window.p6Extract` (same rules as `src/live_reader.js`).
+- `extension/content.js` — waits for `#sec-bulletin` (DOM observer + 2.5 s timer), shows the panel, copies the JSON.
+
+Real run check (Dec 22, 2026): the reader returned `trouvée` · `Bring a bowl for the olives.` · `bloc-C`, and rejected blocks A–E for the expected reasons (archive, example ×2, expired window). The extension was checked with `node --check` and a manifest JSON check in the sandbox; it was not loaded in a real Chrome window there (no browser libraries in the sandbox).
+
+### Live use (own logged-in browser only, manual DevTools)
 
 1. Open the P6 page in your own session, pass the normal login and verification, open **Autres publications**.
 2. Open DevTools → Console, paste `src/live_reader.js`.
@@ -42,6 +75,8 @@ python3 -m venv .venv
 The reader touches only `#sec-bulletin` in the rendered DOM. It reads `data-capture` and `data-observed`, re-reads `data-capture` after parsing, and retries if the 30-minute renewal replaced the round. It makes no network call, copies no session and sends nothing to a third party.
 
 ### Option 2 prototype — automatic read from a Chrome profile
+
+> **Real test result (Dec 22, 2026): blocked by Cloudflare.** The script opened the page, but Cloudflare's bot check refused the automated browser, even with a manual click. The script does not try to bypass the check. Use the Chrome extension above instead. The script stays in the repo as a documented prototype and limit.
 
 `src/live_profile.py` opens the P6 page in a normal Chrome window with a dedicated persistent profile, waits for `#sec-bulletin`, runs the same reader and prints the JSON. No password is typed, no cookie is copied and the verification page is never solved: if it appears, the script asks you to complete it in the window and keeps waiting.
 
@@ -183,6 +218,7 @@ Our baseline decision matches the file's `decision` column on 160/160 rows, so t
 src/extract.py        offline snapshot extractor (BeautifulSoup)
 src/live_reader.js    live DevTools reader for #sec-bulletin
 src/live_profile.py   Option 2 prototype: Chrome profile + live reader
+extension/            Chrome extension (MV3): reader core, panel, clipboard copy
 src/audit_csv.py      anti-scraping rule audit
 src/schema.json       result schema
 data/snapshots/       01.html – 08.html practice snapshots
@@ -193,4 +229,4 @@ tests/test_live_profile.py   control-flow checks for live_profile.py (fake brows
 
 ## External assistance disclosure
 
-AI tools (Freebuff coding agent) were used to help structure the plan, write the code and draft this README. The results were checked against the practice snapshots and the CSV. The live reader was not run against the real logged-in page (the site is behind a verification step); it follows the same rules as the tested Python extractor.
+AI tools (Freebuff coding agent) were used to help structure the plan, write the code and draft this README. The results were checked against the practice snapshots and the CSV. The live reader ran once on the real logged-in page in the user's browser and returned the expected result; the sandbox had no browser, so the extension itself was not loaded there. It uses the same rules as the tested Python extractor.

@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "P6 · La Phrase fantôme reader",
+  "version": "1.0.0",
+  "description": "Reads only #sec-bulletin on the Studrz P6 page in your normal Chrome session. Shows the JSON and copies it. No network call, no cookies, no clicks.",
+  "permissions": ["clipboardWrite"],
+  "content_scripts": [
+    {
+      "matches": ["https://essths.studrz.com/*"],
+      "js": ["reader.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
