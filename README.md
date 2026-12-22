@@ -35,7 +35,7 @@ python3 -m venv .venv
 
 ### Chrome extension — live read in your normal Chrome (recommended)
 
-The folder `extension/` holds a small Manifest V3 extension for your normal Chrome. Your browser makes the requests, so the Cloudflare bot check does not see an automated browser. You log in and pass the check by hand as usual. The extension then reads `#sec-bulletin`, shows the JSON in a small panel at the bottom right, and copies it to the clipboard once per capture (a new capture is copied again).
+The folder `extension/` holds a small Manifest V3 extension for your normal Chrome. Your browser makes the requests, so the Cloudflare bot check does not see an automated browser. You log in and pass the check by hand as usual. The extension then reads `#sec-bulletin`, shows the JSON in a small panel at the bottom right, copies it to the clipboard and saves `p6_<capture>.json` in Downloads once per capture. An optional **Auto** button reloads the page every 15 minutes while the panel is shown.
 
 Install once:
 
@@ -47,22 +47,26 @@ Use:
 
 1. Open `https://essths.studrz.com/securite/phrase-fantome` in the same Chrome window.
 2. Log in and pass the check by hand. Open **Autres publications** if the page shows it.
-3. The panel appears when the bulletin fills. The JSON is already in your clipboard (status `Copied to clipboard`). If the status says `Press Copy`, click **Copy**.
+3. The panel appears when the bulletin fills. The JSON is already in your clipboard and saved as `p6_<capture>.json` in Downloads. If the status says `Press Copy`, click **Copy**.
+4. Optional: click **Auto: off** to reload the page every 15 minutes while the panel is shown. Click it again to stop.
 
 Rules respected by the extension:
 
 - It reads only `#sec-bulletin` in the page DOM, through `extension/reader.js` (the same rule engine as `src/live_reader.js`).
-- It makes no network call: no `fetch`, no `XMLHttpRequest`, no image or beacon. There is no background service worker and no remote code.
-- It does not read cookies, `localStorage`, or the page session.
-- It never clicks, fills or solves the login or verification page. It only adds its own panel.
-- Permissions: `clipboardWrite` only. Content script host match: `https://essths.studrz.com/*`.
-- No data leaves the page.
+- It makes no network call: no `fetch`, no `XMLHttpRequest`, no image or beacon. A small background service worker only saves the JSON to your local Downloads folder through a `data:` URL. No remote code.
+- It does not read cookies, `localStorage`, or the page session. `chrome.storage.local` holds only the auto-refresh switch (true or false).
+- It never clicks, fills or solves the login or verification page. The auto-refresh timer is armed only after the panel is shown, so it does not run on login or verification pages.
+- Permissions: `clipboardWrite`, `downloads`, `storage`. Content script host match: `https://essths.studrz.com/*`.
+- No data leaves your computer.
 
 Files:
 
 - `extension/manifest.json` — extension manifest (MV3).
 - `extension/reader.js` — reader core; sets `window.p6Extract` (same rules as `src/live_reader.js`).
-- `extension/content.js` — waits for `#sec-bulletin` (DOM observer + 2.5 s timer), shows the panel, copies the JSON.
+- `extension/content.js` — waits for `#sec-bulletin` (DOM observer + 2.5 s timer), shows the panel, copies the JSON, saves it, runs the optional 15-minute auto-refresh.
+- `extension/background.js` — service worker; saves the JSON to Downloads.
+
+**Limit:** an automatic or headless browser is blocked by Cloudflare's bot check on this site, and bypassing a bot check is not allowed. The teacher task asks for automatic retrieval. The honest answer for the report: fully automatic retrieval is blocked by the site's protection; the extension automates everything after the human login and check, and the limit is documented with the real test result. The right fix is official access from the teacher (an API or a token), not a bypass.
 
 Real run check (Dec 22, 2026): the manual DevTools reader returned `trouvée` · `Bring a bowl for the olives.` · `bloc-C`, and rejected blocks A–E for the expected reasons (archive, example ×2, expired window). The extension was then loaded unpacked in the user's normal Chrome and worked: the panel showed the JSON and copied it to the clipboard. In the build sandbox the extension code only passed `node --check` and a manifest JSON check (no browser libraries there).
 

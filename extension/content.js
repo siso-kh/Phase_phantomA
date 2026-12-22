@@ -2,12 +2,15 @@
  * P6 · La Phrase fantôme — content script.
  *
  * Waits for #sec-bulletin, calls window.p6Extract() (reader.js), shows the
- * JSON in a small panel and copies it to the clipboard once per capture.
+ * JSON in a small panel, copies it to the clipboard and saves it to Downloads
+ * once per capture. An optional slow refresh (15 min) runs while the tab is
+ * open and the switch is on.
  *
  * Rules of engagement:
  * - reads ONLY #sec-bulletin (through reader.js);
  * - no network call (no fetch, no XMLHttpRequest, no image/beacon);
- * - no cookie access, no storage of session data;
+ * - no cookie access, no session data;
+ * - chrome.storage.local holds only the auto-refresh switch (true/false);
  * - never clicks, fills or solves the login or verification page.
  */
 (() => {
@@ -15,6 +18,8 @@
 
   const HOST_ID = "p6-ext-panel";
   const POLL_MS = 2500;
+  const REFRESH_MIN = 15;
+  const REFRESH_KEY = "p6AutoRefresh";
 
   let host = null;
   let ui = null;
@@ -22,6 +27,11 @@
   let lastText = null;
   let lastCapture = null;
   let copiedCapture = null;
+  let savedCapture = null;
+  let autoRefresh = false;
+  let refreshTimer = null;
+  let countdownTimer = null;
+  let nextRefreshAt = 0;
 
   function buildPanel() {
     if (host && document.documentElement.contains(host)) return;
@@ -76,27 +86,94 @@
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.textContent = "Copy";
+    const autoBtn = document.createElement("button");
+    autoBtn.type = "button";
+    autoBtn.textContent = "Auto: off";
+    autoBtn.title = "Reload this page every " + REFRESH_MIN + " minutes while the tab is open";
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.textContent = "Close";
-    bar.append(title, status, copyBtn, closeBtn);
+    bar.append(title, status, copyBtn, autoBtn, closeBtn);
 
     const pre = document.createElement("pre");
     panel.append(bar, pre);
     shadow.append(style, panel);
 
     copyBtn.addEventListener("click", () => { copyText(pre.textContent || ""); });
+    autoBtn.addEventListener("click", () => { setAutoRefresh(!autoRefresh); });
     closeBtn.addEventListener("click", () => { host.remove(); });
 
     document.documentElement.appendChild(host);
-    ui = { status, pre, copyBtn };
+    ui = { status, pre, copyBtn, autoBtn };
+    updateAutoButton();
+  }
+
+  function updateAutoButton() {
+    if (!ui || !ui.autoBtn) return;
+    if (!autoRefresh) {
+      ui.autoBtn.textContent = "Auto: off";
+      return;
+    }
+    const left = Math.max(0, Math.ceil((nextRefreshAt - Date.now()) / 60000));
+    ui.autoBtn.textContent = "Auto: " + left + " min";
+  }
+
+  function stopRefresh() {
+    clearInterval(refreshTimer);
+    clearInterval(countdownTimer);
+    refreshTimer = null;
+    countdownTimer = null;
+  }
+
+  // Reload only when the panel is shown (the bulletin was read).
+  // On a login or verification page the timer stays off.
+  function armRefresh() {
+    if (!autoRefresh || refreshTimer || !ui) return;
+    nextRefreshAt = Date.now() + REFRESH_MIN * 60000;
+    refreshTimer = setInterval(() => {
+      nextRefreshAt = Date.now() + REFRESH_MIN * 60000;
+      location.reload();
+    }, REFRESH_MIN * 60000);
+    countdownTimer = setInterval(updateAutoButton, 30000);
+    updateAutoButton();
+  }
+
+  function setAutoRefresh(on) {
+    autoRefresh = !!on;
+    try { chrome.storage.local.set({ [REFRESH_KEY]: autoRefresh }); } catch (_) { /* ignore */ }
+    stopRefresh();
+    if (autoRefresh) armRefresh();
+    updateAutoButton();
   }
 
   function setStatus(msg, cls) {
     if (!ui) return;
     ui.status.textContent = msg;
     ui.status.className = "status" + (cls ? " " + cls : "");
-    ui.copyBtn.textContent = cls === "warn" ? "Copy" : "Copied";
+    if (cls === "warn") ui.copyBtn.textContent = "Copy";
+  }
+
+  function saveJson(capture, text) {
+    if (!capture || savedCapture === capture) return;
+    const filename = "p6_" + capture + ".json";
+    try {
+      chrome.runtime.sendMessage({ type: "p6-save", filename, text }, (reply) => {
+        const err = chrome.runtime.lastError;
+        if (!err && reply && reply.ok) {
+          savedCapture = capture;
+          if (ui && ui.pre.textContent === text && !/saved/.test(ui.status.textContent || "")) {
+            const base = ui.status.textContent || "Result shown";
+            ui.status.textContent = base + " · saved " + filename;
+            ui.status.className = "status ok";
+          }
+        } else {
+          if (ui && ui.pre.textContent === text) {
+            ui.status.textContent = "Result shown · save failed (use Copy)";
+            ui.status.className = "status warn";
+          }
+        }
+      });
+    } catch (_) { /* extension context reloaded; next scan retries */ }
   }
 
   async function copyText(text) {
@@ -133,22 +210,26 @@
       if (text === lastText) return;
 
       buildPanel();
+      armRefresh();
       lastText = text;
       ui.pre.textContent = text;
 
       const capture = result.capture || null;
       lastCapture = capture;
+      let statusMsg = "Result shown";
+      let statusCls = "ok";
       if (capture && copiedCapture !== capture) {
         const ok = await copyText(text);
         if (ok) {
           copiedCapture = capture;
-          setStatus("Copied to clipboard", "ok");
+          statusMsg = "Copied to clipboard";
         } else {
-          setStatus("Result shown. Press Copy.", "warn");
+          statusMsg = "Result shown. Press Copy.";
+          statusCls = "warn";
         }
-      } else {
-        setStatus("Result shown", "ok");
       }
+      setStatus(statusMsg, statusCls);
+      saveJson(capture, text);
     } catch (_) {
       /* page changed during read; next scan retries */
     } finally {
@@ -171,4 +252,11 @@
 
   setInterval(() => { scan(); }, POLL_MS);
   scheduleScan(600);
+
+  // Restore the auto-refresh switch (only this boolean is stored).
+  try {
+    chrome.storage.local.get(REFRESH_KEY, (data) => {
+      if (!chrome.runtime.lastError && data && data[REFRESH_KEY] === true) setAutoRefresh(true);
+    });
+  } catch (_) { /* extension context reloaded */ }
 })();

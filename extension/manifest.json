@@ -1,9 +1,12 @@
 {
   "manifest_version": 3,
   "name": "P6 · La Phrase fantôme reader",
-  "version": "1.0.0",
-  "description": "Reads only #sec-bulletin on the Studrz P6 page in your normal Chrome session. Shows the JSON and copies it. No network call, no cookies, no clicks.",
-  "permissions": ["clipboardWrite"],
+  "version": "1.1.0",
+  "description": "Reads only #sec-bulletin on the Studrz P6 page in your normal Chrome session. Shows the JSON, copies it, saves it to Downloads and can reload slowly while the tab is open. No network call, no cookies, no clicks.",
+  "permissions": ["clipboardWrite", "downloads", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": ["https://essths.studrz.com/*"],
