@@ -1,0 +1,22 @@
+[project]
+name = "phrase-fantome"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "beautifulsoup4>=4.12",
+    "pyyaml>=6.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-q --cov=src/extract --cov-fail-under=90"
+
+[tool.coverage.run]
+source = ["src/extract"]
+branch = true
+omit = ["src/extract/live.py", "src/extract/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true

@@ -1,0 +1,10 @@
+| visit | truth | scenario | shared_users | views_60s | decoys_60s | challenge_pass | decision | reason |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| sv-perfect-1 | legitimate | perfect | 1 | 1 | 0 | 0 | allow | normal |
+| sv-perfect-2 | automated | perfect | 3 | 13 | 0 | 0 | block | burst |
+| sv-perfect-3 | automated | perfect | 2 | 7 | 2 | 0 | block | combined |
+| sv-perfect-4 | legitimate | perfect | 1 | 2 | 0 | 1 | allow | verified |
+| sv-allblock-1 | automated | all-block | 2 | 13 | 0 | 0 | block | burst |
+| sv-allblock-2 | automated | all-block | 1 | 7 | 2 | 0 | block | combined |
+| sv-allallow-1 | legitimate | all-allow | 1 | 1 | 0 | 0 | allow | normal |
+| sv-allallow-2 | legitimate | all-allow | 1 | 2 | 0 | 1 | allow | verified |

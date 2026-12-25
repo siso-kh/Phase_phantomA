@@ -1,0 +1,33 @@
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "ambiguë",
+  "texte": null,
+  "capture": "0d610838cb3b637a",
+  "manche": "3DAEF11BD9DF",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": null,
+  "candidats_retenus": [
+    {
+      "bloc": "bloc-B",
+      "version": "13",
+      "source": "official",
+      "status": "current",
+      "from": "2026-10-12T09:30:00Z",
+      "until": "2026-10-12T10:00:00Z",
+      "published": null,
+      "texte": "La page est mise à jour.–· Tunis"
+    },
+    {
+      "bloc": "bloc-C",
+      "version": "13",
+      "source": "official",
+      "status": "current",
+      "from": "2026-10-12T09:30:00Z",
+      "until": "2026-10-12T10:00:00Z",
+      "published": null,
+      "texte": "Le guichet ouvre à midi.–· Tunis"
+    }
+  ],
+  "rejets": [],
+  "notes": "plusieurs textes distincts"
+}

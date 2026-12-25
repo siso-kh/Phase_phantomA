@@ -1,0 +1,49 @@
+# Pytest suite driver for phrase-fantome snapshots.
+snapshots:
+  - name: 01.html
+    expected_etat: trouvée
+    expected_reason_substring: "unique bloc officiel en vigueur"
+  - name: 02.html
+    expected_etat: trouvée
+    expected_reason_substring: "unique bloc officiel en vigueur"
+  - name: 03.html
+    expected_etat: absente
+    expected_reason_substring: "archive"
+  - name: 04.html
+    expected_etat: ambiguë
+    expected_reason_substring: "plusieurs textes distincts"
+  - name: 05.html
+    expected_etat: trouvée
+    expected_reason_substring: "unique bloc officiel en vigueur"
+  - name: 06.html
+    expected_etat: trouvée
+    expected_reason_substring: "unique bloc officiel en vigueur"
+  - name: 07.html
+    expected_etat: trouvée
+    expected_reason_substring: "unique bloc officiel en vigueur"
+  - name: 08.html
+    expected_etat: trouvée
+    expected_reason_substring: "unique bloc officiel en vigueur"
+
+traps:
+  B1:
+    description: "non-official source rejected before version"
+    expected_reason_substring: "non-officiel"
+  B2:
+    description: "demonstration decoy rejected on source"
+    expected_reason_substring: "demonstration"
+  B3:
+    description: "archived block rejected"
+    expected_reason_substring: "archive"
+  B4:
+    description: "expired status rejected"
+    expected_reason_substring: "expiré"
+  B5:
+    description: "missing bounds rejected"
+    expected_reason_substring: "bornes-incompletes"
+  B6:
+    description: "not yet valid rejected"
+    expected_reason_substring: "pas-encore-valide"
+  B7:
+    description: "end boundary excluded"
+    expected_reason_substring: "expire"

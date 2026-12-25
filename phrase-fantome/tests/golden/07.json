@@ -1,0 +1,38 @@
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "trouvée",
+  "texte": "Le guichet ouvre à midi.–· Tunis",
+  "capture": "bb5fd9e82ce6bf04",
+  "manche": "24F70730F0D5",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": {
+    "bloc": "bloc-C",
+    "version": "13",
+    "source": "official",
+    "status": "current",
+    "from": "2026-10-12T09:30:00Z",
+    "until": "2026-10-12T10:00:00Z",
+    "published": null,
+    "raison": "unique bloc officiel en vigueur"
+  },
+  "candidats_retenus": [
+    {
+      "bloc": "bloc-C",
+      "version": "13",
+      "source": "official",
+      "status": "current",
+      "from": "2026-10-12T09:30:00Z",
+      "until": "2026-10-12T10:00:00Z",
+      "published": null,
+      "texte": "Le guichet ouvre à midi.–· Tunis"
+    }
+  ],
+  "rejets": [
+    {
+      "bloc": "bloc-A",
+      "version": "12",
+      "raison": "archive"
+    }
+  ],
+  "notes": "unique bloc officiel en vigueur"
+}
