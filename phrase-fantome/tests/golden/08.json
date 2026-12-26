@@ -1,0 +1,38 @@
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "trouvée",
+  "texte": "–· Tunisتفتحالقاعةأبوابها بعد قليل.",
+  "capture": "5f32550e18e567bb",
+  "manche": "409BFE52E768",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": {
+    "bloc": "bloc-B",
+    "version": "13",
+    "source": "official",
+    "status": "current",
+    "from": "2026-10-12T09:30:00Z",
+    "until": "2026-10-12T10:00:00Z",
+    "published": null,
+    "raison": "unique bloc officiel en vigueur"
+  },
+  "candidats_retenus": [
+    {
+      "bloc": "bloc-B",
+      "version": "13",
+      "source": "official",
+      "status": "current",
+      "from": "2026-10-12T09:30:00Z",
+      "until": "2026-10-12T10:00:00Z",
+      "published": null,
+      "texte": "–· Tunisتفتحالقاعةأبوابها بعد قليل."
+    }
+  ],
+  "rejets": [
+    {
+      "bloc": "bloc-C",
+      "version": "991",
+      "raison": "demonstration"
+    }
+  ],
+  "notes": "unique bloc officiel en vigueur"
+}

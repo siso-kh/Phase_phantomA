@@ -1,0 +1,18 @@
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "absente",
+  "texte": null,
+  "capture": "5ce39c23eab9a369",
+  "manche": "5403F2E864CB",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": null,
+  "candidats_retenus": [],
+  "rejets": [
+    {
+      "bloc": "bloc-A",
+      "version": "12",
+      "raison": "archive"
+    }
+  ],
+  "notes": "aucun bloc valide"
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "p6.phrase-fantome/1",
+  "etat": "trouvée",
+  "texte": "–· TunisLa page est mise à jour.",
+  "capture": "194b3709060e9bbb",
+  "manche": "9685EE3B954D",
+  "observed": "2026-10-12T09:30:00Z",
+  "preuve": {
+    "bloc": "bloc-B",
+    "version": "13",
+    "source": "official",
+    "status": "current",
+    "from": "2026-10-12T09:30:00Z",
+    "until": "2026-10-12T10:00:00Z",
+    "published": null,
+    "raison": "unique bloc officiel en vigueur"
+  },
+  "candidats_retenus": [
+    {
+      "bloc": "bloc-B",
+      "version": "13",
+      "source": "official",
+      "status": "current",
+      "from": "2026-10-12T09:30:00Z",
+      "until": "2026-10-12T10:00:00Z",
+      "published": null,
+      "texte": "–· TunisLa page est mise à jour."
+    }
+  ],
+  "rejets": [
+    {
+      "bloc": "bloc-A",
+      "version": "12",
+      "raison": "archive"
+    }
+  ],
+  "notes": "unique bloc officiel en vigueur"
+}

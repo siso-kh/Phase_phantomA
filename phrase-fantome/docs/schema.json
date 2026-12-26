@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "p6.phrase-fantome/1",
+  "title": "P6 · La Phrase fantôme — result",
+  "type": "object",
+  "required": ["schema", "etat", "texte", "capture", "manche", "observed", "preuve", "candidats_retenus", "rejets", "notes"],
+  "properties": {
+    "schema": { "const": "p6.phrase-fantome/1" },
+    "etat": { "enum": ["trouvée", "absente", "ambiguë"] },
+    "texte": { "type": ["string", "null"] },
+    "capture": { "type": ["string", "null"] },
+    "manche": { "type": ["string", "null"] },
+    "observed": { "type": ["string", "null"] },
+    "preuve": {
+      "type": ["object", "null"],
+      "required": ["bloc", "version", "source", "status", "from", "until", "published", "raison"],
+      "properties": {
+        "bloc": { "type": "string" },
+        "version": { "type": ["string", "null"] },
+        "source": { "const": "official" },
+        "status": { "type": "string" },
+        "from": { "type": "string" },
+        "until": { "type": "string" },
+        "published": { "type": ["string", "null"] },
+        "raison": { "type": "string" }
+      }
+    },
+    "candidats_retenus": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["bloc", "source", "status", "from", "until", "texte"],
+        "properties": {
+          "bloc": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "source": { "type": "string" },
+          "status": { "type": ["string", "null"] },
+          "from": { "type": "string" },
+          "until": { "type": "string" },
+          "published": { "type": ["string", "null"] },
+          "texte": { "type": "string" }
+        }
+      }
+    },
+    "rejets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["bloc", "raison"],
+        "properties": {
+          "bloc": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] },
+          "raison": { "type": "string" }
+        }
+      }
+    },
+    "notes": { "type": "string" }
+  }
+}
