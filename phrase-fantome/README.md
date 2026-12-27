@@ -168,6 +168,10 @@ PYTHONPATH=src .venv/bin/python -m pytest
 
 All tests pass.
 
+## Assistance
+
+This project was developed with help from Freebuff, an AI coding assistant.
+
 ## Project layout
 
 ```
