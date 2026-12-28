@@ -1,4 +1,10 @@
 out/
 .venv/
 __pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
 *.log
+
+# local-only, not committed
+.profile/

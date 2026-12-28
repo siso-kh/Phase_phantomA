@@ -4,3 +4,7 @@ __pycache__/
 
 # local test pages for live_profile.py
 tests/.tmp_live/
+
+# local-only, not committed
+.profile/
+video_assets/

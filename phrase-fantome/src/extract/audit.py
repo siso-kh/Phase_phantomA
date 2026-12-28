@@ -36,15 +36,6 @@ def load_rows(path: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
-def _truthy(value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if value is None:
-        return False
-    text = str(value).strip().lower()
-    return text in ("1", "true", "yes", "oui", "present")
-
-
 def decide(row: dict[str, Any], threshold: int = 12, burst_threshold: int = 6,
            decoys_threshold: int = 2) -> str:
     """Apply the rule. Return 'allow' or 'block'.
@@ -75,7 +66,7 @@ def decide(row: dict[str, Any], threshold: int = 12, burst_threshold: int = 6,
     return "allow"
 
 
-# Aliases for callers/tests.
+# Aliases kept for callers that read like the rule.
 def evaluate(row, views_threshold=12, burst_threshold=6, decoys_threshold=2):
     return decide(row, views_threshold, burst_threshold, decoys_threshold)
 
@@ -132,7 +123,7 @@ def format_rate(n: int, d: int) -> str:
 
 
 def run(path: str | Path, views_threshold: int = 8, burst_threshold: int = 4,
-        decoys_threshold: int = 2, pretty: bool = False) -> int:
+        decoys_threshold: int = 2) -> int:
     rows = load_rows(path)
 
     baseline = metrics(rows, 12, 6, decoys_threshold)
@@ -169,9 +160,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--leurre-threshold", type=int, default=4, dest="leurre_threshold",
                         help="alternative burst views threshold (default: 4)")
     parser.add_argument("--decoys-threshold", type=int, default=2, help="decoys threshold (default: 2)")
-    parser.add_argument("--pretty", action="store_true", help="unused, kept for CLI consistency")
     args = parser.parse_args(argv)
-    return run(args.csv, args.threshold, args.leurre_threshold, args.decoys_threshold, args.pretty)
+    return run(args.csv, args.threshold, args.leurre_threshold, args.decoys_threshold)
 
 
 if __name__ == "__main__":

@@ -2,78 +2,62 @@
 
 from __future__ import annotations
 
-import copy
-import json
+import re
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Optional
 
 from bs4 import BeautifulSoup, Tag
 
 from .discover import find_candidates
-from .scope import resolve_section
-from .clock import now
-from .metadata import resolve
+from .metadata import parse_utc, resolve
 from .normalize import normalize
+from .scope import resolve_section
 from .validate import evaluate
 
-
-def now():
-    """Return the current UTC time. Delegates to tests.fake_clock when present."""
-    try:
-        import tests.fake_clock as _fc
-
-        return _fc.now()
-    except Exception:  # pragma: no cover - fallback when tests package is absent
-        return datetime.now(timezone.utc)
+SCHEMA = "p6.phrase-fantome/1"
+CAPTURE_RE = re.compile(r"instantan[ée]\s+([0-9a-f]+)", re.I)
+MANCHE_RE = re.compile(r"manche\s+([0-9A-Za-z]+)", re.I)
 
 
-def _text_without_metadata(element: Tag) -> str:
-    return normalize(element)
+def _attribute(element: Any, name: str) -> Optional[str]:
+    if not hasattr(element, "get"):
+        return None
+    raw = element.get(name)
+    if raw in (None, ""):
+        return None
+    return str(raw).strip()
+
+
+def _find(root: Any, name: str) -> Optional[Tag]:
+    if not hasattr(root, "find"):
+        return None
+    return root.find(name)
 
 
 def _capture_manche_observed(soup: BeautifulSoup, section: Any = None):
+    """Read capture, round and observation time. The section wins, the document is the fallback."""
     root = section if section is not None else soup
-    capture = None
-    observed_raw = None
+    capture = _attribute(root, "data-capture")
+    observed_raw = _attribute(root, "data-observed")
     manche = None
 
-    # Prefer data-* attributes on #sec-bulletin (live capture).
-    if hasattr(root, "get"):
-        attr_capture = root.get("data-capture")
-        if attr_capture not in (None, ""):
-            capture = str(attr_capture).strip()
-        attr_observed = root.get("data-observed")
-        if attr_observed not in (None, ""):
-            observed_raw = str(attr_observed).strip()
-
-    import re
-
-    # h1 fallback for capture.
     if capture is None:
-        h1 = None
-        if hasattr(root, "find"):
-            h1 = root.find("h1")
-        if h1 is None:
-            h1 = soup.find("h1")
-        if h1:
-            m = re.search(r"instantan[ée]\s+([0-9a-f]+)", h1.get_text(" ", strip=True), re.I)
-            if m:
-                capture = m.group(1)
+        heading = _find(root, "h1") or _find(soup, "h1")
+        if heading is not None:
+            match = CAPTURE_RE.search(heading.get_text(" ", strip=True))
+            if match:
+                capture = match.group(1)
 
-    header = None
-    if hasattr(root, "find"):
-        header = root.find("header")
-    if header is None:
-        header = soup.find("header")
-    if header:
-        m = re.search(r"manche\s+([0-9A-Za-z]+)", header.get_text(" ", strip=True), re.I)
-        if m:
-            manche = m.group(1)
+    header = _find(root, "header") or _find(soup, "header")
+    if header is not None:
+        match = MANCHE_RE.search(header.get_text(" ", strip=True))
+        if match:
+            manche = match.group(1)
         if observed_raw is None:
-            t = header.find("time", attrs={"datetime": True})
-            if t and t.get("datetime"):
-                observed_raw = str(t.get("datetime")).strip()
+            time_tag = header.find("time", attrs={"datetime": True})
+            if time_tag is not None and time_tag.get("datetime"):
+                observed_raw = str(time_tag.get("datetime")).strip()
+
     return capture, manche, observed_raw
 
 
@@ -81,8 +65,6 @@ def _fmt_dt(value: Any) -> Optional[str]:
     if value is None:
         return None
     if isinstance(value, str):
-        from .metadata import parse_utc
-
         value = parse_utc(value)
     if isinstance(value, datetime):
         if value.tzinfo is None:
@@ -91,124 +73,92 @@ def _fmt_dt(value: Any) -> Optional[str]:
     return str(value)
 
 
-def classify_html(html: str) -> dict[str, Any]:
-    soup = BeautifulSoup(html, "html.parser")
+def _retained(record: dict[str, Any]) -> dict[str, Any]:
+    """Public form of a surviving block."""
+    return {
+        "bloc": record["bloc"],
+        "version": record["version"],
+        "source": record["source"],
+        "status": record["statut"],
+        "from": record["valide_de"],
+        "until": record["valide_jusqua"],
+        "published": None,
+        "texte": record["_text"],
+    }
 
-    section = resolve_section(soup)
-    capture, manche, observed_raw = _capture_manche_observed(soup, section)
-    observed_dt = None
-    if observed_raw:
-        from .metadata import parse_utc
 
-        observed_dt = parse_utc(observed_raw)
+def _preuve(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "bloc": record["bloc"],
+        "version": record["version"],
+        "source": record["source"],
+        "status": record["statut"],
+        "from": record["valide_de"],
+        "until": record["valide_jusqua"],
+        "published": None,
+        "raison": "unique bloc officiel en vigueur",
+    }
 
+
+def _collect(section: Optional[Tag], observed: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the surviving records and the rejected blocks of the section."""
     survivors: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
-    if section is not None:
-        for block in find_candidates(section):
-            # Skip text-only containers already covered by their metadata-owning parent.
-            if (block.element.name or "").lower() == "p":
-                continue
-            meta = resolve(block)
-            accepted, reason = evaluate(meta, observed_dt if observed_dt is not None else observed_raw)
-            if not accepted:
-                rejected.append({"bloc": block.bloc_id, "version": meta.version, "raison": reason})
-                continue
-            text = _text_without_metadata(block.element)
-            bloc_id = block.bloc_id
-            record = {
-                "bloc": bloc_id,
-                "version": meta.version,
-                "source": meta.source,
-                "statut": meta.status,
-                "valide_de": _fmt_dt(meta.valide_de),
-                "valide_jusqua": _fmt_dt(meta.valide_jusqua),
-                "raison": reason,
-                "_text": text,
-            }
-            survivors.append(record)
+    if section is None:
+        return survivors, rejected
 
-    # Distinct normalized texts.
-    distinct: dict[str, list[dict[str, Any]]] = {}
-    for rec in survivors:
-        distinct.setdefault(rec["_text"], []).append(rec)
+    for block in find_candidates(section):
+        # A paragraph never owns metadata when its parent already carries it.
+        if (block.element.name or "").lower() == "p":
+            continue
+        meta = resolve(block)
+        accepted, reason = evaluate(meta, observed)
+        if not accepted:
+            rejected.append({"bloc": block.bloc_id, "version": meta.version, "raison": reason})
+            continue
+        survivors.append({
+            "bloc": block.bloc_id,
+            "version": meta.version,
+            "source": meta.source,
+            "statut": meta.status,
+            "valide_de": _fmt_dt(meta.valide_de),
+            "valide_jusqua": _fmt_dt(meta.valide_jusqua),
+            "raison": reason,
+            "_text": normalize(block.element),
+        })
+    return survivors, rejected
 
-    def public(rec: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "bloc": rec["bloc"],
-            "version": rec["version"],
-            "source": rec["source"],
-            "statut": rec["statut"],
-            "valide_de": rec["valide_de"],
-            "valide_jusqua": rec["valide_jusqua"],
-            "raison": rec["raison"],
-        }
+
+def classify_html(html: str) -> dict[str, Any]:
+    """Classify one snapshot. Return the JSON-ready result."""
+    soup = BeautifulSoup(html, "html.parser")
+    section = resolve_section(soup)
+    capture, manche, observed_raw = _capture_manche_observed(soup, section)
+    observed = parse_utc(observed_raw) if observed_raw else observed_raw
+    survivors, rejected = _collect(section, observed)
+
+    texts: dict[str, list[dict[str, Any]]] = {}
+    for record in survivors:
+        texts.setdefault(record["_text"], []).append(record)
 
     if not survivors:
-        etat = "absente"
-        texte = None
-        preuve = None
-        candidats_retenus = []
-        notes = "aucun bloc valide"
-    elif len(distinct) == 1:
-        etat = "trouvée"
-        texte = next(iter(distinct))
-        first = distinct[texte][0]
-        preuve = {
-            "bloc": first["bloc"],
-            "version": first["version"],
-            "source": first["source"],
-            "status": first["statut"],
-            "from": _fmt_dt(first["valide_de"]),
-            "until": _fmt_dt(first["valide_jusqua"]),
-            "published": None,
-            "raison": "unique bloc officiel en vigueur",
-        }
-        candidats_retenus = []
-        for r in survivors:
-            candidats_retenus.append({
-                "bloc": r["bloc"],
-                "version": r["version"],
-                "source": r["source"],
-                "status": r["statut"],
-                "from": _fmt_dt(r["valide_de"]),
-                "until": _fmt_dt(r["valide_jusqua"]),
-                "published": None,
-                "texte": r["_text"],
-            })
-        notes = "unique bloc officiel en vigueur"
+        etat, texte, preuve, notes = "absente", None, None, "aucun bloc valide"
+    elif len(texts) == 1:
+        etat, notes = "trouvée", "unique bloc officiel en vigueur"
+        texte = next(iter(texts))
+        preuve = _preuve(texts[texte][0])
     else:
-        etat = "ambiguë"
-        texte = None
-        preuve = None
-        candidats_retenus = []
-        for r in survivors:
-            candidats_retenus.append({
-                "bloc": r["bloc"],
-                "version": r["version"],
-                "source": r["source"],
-                "status": r["statut"],
-                "from": _fmt_dt(r["valide_de"]),
-                "until": _fmt_dt(r["valide_jusqua"]),
-                "published": None,
-                "texte": r["_text"],
-            })
-        notes = "plusieurs textes distincts"
+        etat, texte, preuve, notes = "ambiguë", None, None, "plusieurs textes distincts"
 
-    for rec in survivors:
-        rec.pop("_text", None)
-
-    result = {
-        "schema": "p6.phrase-fantome/1",
+    return {
+        "schema": SCHEMA,
         "etat": etat,
         "texte": texte,
         "capture": capture,
         "manche": manche,
         "observed": observed_raw,
         "preuve": preuve,
-        "candidats_retenus": candidats_retenus,
+        "candidats_retenus": [_retained(record) for record in survivors],
         "rejets": rejected,
         "notes": notes,
     }
-    return result
-

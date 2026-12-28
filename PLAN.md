@@ -4,10 +4,10 @@
 
 One shared rule engine, two front ends:
 
-1. **Python offline tool** (`src/extract.py`) — parses snapshots `01.html`–`08.html` with BeautifulSoup.
-2. **JavaScript live reader** (`src/live_reader.js`) — pasted in DevTools on the logged-in Studrz tab. It reads only `#sec-bulletin`, using the same rules as the Python tool.
+1. **Python offline tool** (`phrase-fantome/src/extract/`) — parses snapshots `01.html`–`08.html` with BeautifulSoup.
+2. **JavaScript live reader** (`phrase-fantome/tools/live_reader.js`) — pasted in DevTools on the logged-in Studrz tab. It reads only `#sec-bulletin`, using the same rules as the Python tool.
 
-The anti-scraping audit (`src/audit_csv.py`) is separate. It reads the labeled CSV and never touches the site.
+The anti-scraping audit (`phrase-fantome/src/extract/audit.py`) is separate. It reads the labeled CSV and never touches the site.
 
 ### Core design decision
 
@@ -84,9 +84,9 @@ Parse the CSV as pipe-delimited (`| ... |`) — it is a Markdown-style table, no
 ## Work phases
 
 - **Phase 1** — Scaffold `src/`, `data/snapshots/`, `data/logs/`, `tests/`. Store the 3 snapshots + CSV received so far.
-- **Phase 2** — `src/extract.py` (block parser + rules) and `src/schema.json` + one justified example per state.
-- **Phase 3** — `src/live_reader.js` (same rules in the browser).
-- **Phase 4** — `src/audit_csv.py` + metrics table.
+- **Phase 2** — `phrase-fantome/src/extract/` (block parser + rules) and `phrase-fantome/docs/schema.json` + one justified example per state.
+- **Phase 3** — `phrase-fantome/tools/live_reader.js` (same rules in the browser).
+- **Phase 4** — `phrase-fantome/src/extract/audit.py` + metrics table.
 - **Phase 5** — Tests on all 8 snapshots (need `02`, `03`, `05`, `06`, `07`), README, video script.
 
 ## What is still needed

@@ -7,9 +7,9 @@ import re
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import Tag
 
 from .discover import Block
 
@@ -44,9 +44,13 @@ SOURCE_MAP = {
     "demo": "example",
 }
 
+# DOM attribute that holds each field. An unresolved field returns the origin "none".
+ATTRIBUTES = {name: f"data-{name}" for name in ("source", "status", "version", "from", "until")}
+
 ISO_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?"
 )
+ARIA_TARGET_RE = re.compile(r"\s+")
 
 
 def _normalize_key(value: str) -> str:
@@ -54,33 +58,31 @@ def _normalize_key(value: str) -> str:
 
 
 def parse_utc(value: Any) -> Optional[datetime]:
-    """Parse an ISO-8601 value into an aware UTC datetime."""
+    """Parse an ISO-8601 value into an aware UTC datetime. A value without a zone is rejected."""
     if value is None:
         return None
     if isinstance(value, datetime):
-        dt = value
-        if dt.tzinfo is None:
+        if value.tzinfo is None:
             return None
-        return dt.astimezone(UTC)
+        return value.astimezone(UTC)
     text = str(value).strip()
     if not text:
         return None
     if text.endswith(("Z", "z")):
         text = text[:-1] + "+00:00"
-    # Handle space separator.
     try:
-        dt = datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
-    if dt.tzinfo is None:
+    if parsed.tzinfo is None:
         return None
-    return dt.astimezone(UTC)
+    return parsed.astimezone(UTC)
 
 
 def _label_parts(label: Optional[str]) -> list[str]:
     if not label:
         return []
-    return [p.strip() for p in str(label).split("·") if p.strip()]
+    return [part.strip() for part in str(label).split("·") if part.strip()]
 
 
 def parse_label(label: Optional[str]) -> dict[str, str]:
@@ -92,120 +94,100 @@ def parse_label(label: Optional[str]) -> dict[str, str]:
             out["source"] = SOURCE_MAP[key]
         if key in STATUS_MAP and "status" not in out:
             out["status"] = STATUS_MAP[key]
-        m = re.fullmatch(r"v(\d+)", part.strip(), re.I)
-        if m and "version" not in out:
-            out["version"] = m.group(1)
+        match = re.fullmatch(r"v(\d+)", part.strip(), re.I)
+        if match and "version" not in out:
+            out["version"] = match.group(1)
     return out
 
 
-def _map_source(value: Any) -> Optional[str]:
+def _map_value(value: Any, mapping: dict[str, str], known: tuple[str, ...]) -> Optional[str]:
     if value is None:
         return None
     text = str(value).strip()
     if not text:
         return None
     key = _normalize_key(text)
-    if key in SOURCE_MAP:
-        return SOURCE_MAP[key]
+    if key in mapping:
+        return mapping[key]
     low = text.lower()
-    if low in ("official", "example"):
+    if low in known:
         return low
     return text
 
 
-def _map_status(value: Any) -> Optional[str]:
-    if value is None:
+def map_source(value: Any) -> Optional[str]:
+    return _map_value(value, SOURCE_MAP, ("official", "example"))
+
+
+def map_status(value: Any) -> Optional[str]:
+    return _map_value(value, STATUS_MAP, ("current", "archive", "expired"))
+
+
+def _document_root(element: Tag):
+    current = element
+    while getattr(current, "parent", None) is not None:
+        current = current.parent
+    return current
+
+
+def _aria_label_text(element: Tag) -> Optional[str]:
+    """Return the text of an aria-label, or of the element an aria-labelledby points at."""
+    direct = element.get("aria-label")
+    if direct:
+        return str(direct).strip()
+    raw = element.get("aria-labelledby")
+    if not raw:
         return None
-    text = str(value).strip()
-    if not text:
-        return None
-    key = _normalize_key(text)
-    if key in STATUS_MAP:
-        return STATUS_MAP[key]
-    low = text.lower()
-    if low in ("current", "archive", "expired"):
-        return low
-    return text
-
-
-def _root_of(element: Tag):
-    cur = element
-    while getattr(cur, "parent", None) is not None:
-        cur = cur.parent
-    return cur
-
-
-def _aria_text(element: Tag, attr: str) -> Optional[str]:
-    if attr != "aria-labelledby":
-        direct = element.get(attr)
-        if direct:
-            return str(direct).strip()
-    if attr == "aria-labelledby":
-        raw = element.get("aria-labelledby")
-        if raw:
-            for token in str(raw).split():
-                root = _root_of(element)
-                target = None
-                try:
-                    target = root.find(id=token)
-                except Exception:
-                    target = None
-                if target is None:
-                    target = element.find(id=token)
-                if target is not None:
-                    text = target.get_text(" ", strip=True)
-                    if text:
-                        return text
-    return None
-
-
-def _visible_label(element: Tag) -> Optional[str]:
-    b = element.find("b", id=lambda v: isinstance(v, str) and v.lower().startswith("info-"))
-    if b is not None:
-        text = b.get_text(" ", strip=True)
+    root = _document_root(element)
+    for token in ARIA_TARGET_RE.split(str(raw).strip()):
+        target = root.find(id=token) or element.find(id=token)
+        if target is None:
+            continue
+        text = target.get_text(" ", strip=True)
         if text:
             return text
     return None
 
 
-def _collect_timestamps(element: Tag) -> list[datetime]:
-    values: list[str] = []
-    for t in element.find_all("time", attrs={"datetime": True}):
-        if t.get("datetime"):
-            values.append(str(t.get("datetime")).strip())
-    # ISO-looking text.
-    text = element.get_text(" ", strip=True)
-    for match in ISO_RE.finditer(text):
-        candidate = match.group(0).strip()
-        if candidate:
-            values.append(candidate)
-    # Deduplicate while preserving order.
+def _visible_label(element: Tag) -> Optional[str]:
+    label = element.find("b", id=lambda value: isinstance(value, str) and value.lower().startswith("info-"))
+    if label is None:
+        return None
+    text = label.get_text(" ", strip=True)
+    return text or None
+
+
+def _unique(values: list[str]) -> list[str]:
     seen: set[str] = set()
     unique: list[str] = []
-    for v in values:
-        if v not in seen:
-            seen.add(v)
-            unique.append(v)
-    result: list[datetime] = []
-    for v in unique:
-        dt = parse_utc(v)
-        if dt is not None:
-            result.append(dt)
-    return result
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            unique.append(value)
+    return unique
+
+
+def _collect_timestamps(element: Tag) -> list[datetime]:
+    """Return the `<time datetime>` values, then any ISO-looking text, in order."""
+    raw = [str(t.get("datetime")).strip() for t in element.find_all("time", attrs={"datetime": True}) if t.get("datetime")]
+    raw += [match.group(0).strip() for match in ISO_RE.finditer(element.get_text(" ", strip=True))]
+    parsed = [parse_utc(value) for value in _unique([value for value in raw if value])]
+    return [value for value in parsed if value is not None]
 
 
 def _element_id_list(element: Tag) -> list[str]:
     ids: list[str] = []
-    if element.get("id"):
-        ids.append(str(element.get("id")).strip())
-    b = element.find("b", id=lambda v: isinstance(v, str) and v.lower().startswith("info-"))
-    if b is not None and b.get("id"):
-        bid = str(b.get("id")).strip()
-        if bid not in ids:
-            ids.append(bid)
+    own = element.get("id")
+    if own:
+        ids.append(str(own).strip())
+    label = element.find("b", id=lambda value: isinstance(value, str) and value.lower().startswith("info-"))
+    if label is not None and label.get("id"):
+        label_id = str(label.get("id")).strip()
+        if label_id not in ids:
+            ids.append(label_id)
     raw = element.get("aria-labelledby")
     if raw:
-        for token in str(raw).split():
+        for token in ARIA_TARGET_RE.split(str(raw).strip()):
             if token not in ids:
                 ids.append(token)
     return ids
@@ -214,10 +196,10 @@ def _element_id_list(element: Tag) -> list[str]:
 def _block_element(block: Any) -> Tag:
     if isinstance(block, Tag):
         return block
-    if isinstance(block, Block):
-        return block.element
-    if hasattr(block, "element"):
-        return block.element
+    if isinstance(block, (Block,)) or hasattr(block, "element"):
+        element = block.element
+        if isinstance(element, Tag):
+            return element
     raise TypeError("resolve() expects a Block or Tag")
 
 
@@ -233,7 +215,6 @@ class Meta:
     provenance: dict[str, str] = field(default_factory=dict)
     raison: Optional[str] = None
 
-    # Aliases.
     @property
     def valid_from(self) -> Optional[datetime]:
         return self.valide_de
@@ -266,189 +247,122 @@ class Meta:
         return self.to_dict().get(key, default)
 
 
-def _warn_unresolved(meta: Meta) -> None:
-    if meta.source is None:
-        msg = "metadata: unresolved field 'source'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
-    if meta.status is None:
-        msg = "metadata: unresolved field 'status'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
-    if meta.version is None:
-        msg = "metadata: unresolved field 'version'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
-    if meta.valide_de is None:
-        msg = "metadata: unresolved field 'valide_de'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
-    if meta.valide_jusqua is None:
-        msg = "metadata: unresolved field 'valide_jusqua'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
-    if meta.label is None:
-        msg = "metadata: unresolved field 'label'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
+def _unresolved(meta: Meta) -> list[str]:
+    missing = [name for name in ("source", "status", "version", "valide_de", "valide_jusqua", "label") if getattr(meta, name) is None]
     if not meta.ids:
-        msg = "metadata: unresolved field 'ids'"
-        logger.warning(msg)
-        warnings.warn(msg, UserWarning, stacklevel=3)
+        missing.append("ids")
+    return missing
+
+
+def _warn_unresolved(meta: Meta) -> None:
+    for name in _unresolved(meta):
+        message = f"metadata: unresolved field '{name}'"
+        logger.warning(message)
+        warnings.warn(message, UserWarning, stacklevel=3)
+
+
+def _pick(candidates: list[tuple[Any, str]]) -> tuple[Any, str]:
+    """Return the first value that is not None, with its origin."""
+    for value, origin in candidates:
+        if value is not None:
+            return value, origin
+    return None, "none"
+
+
+def _attribute(element: Tag, name: str) -> Optional[str]:
+    raw = element.get(ATTRIBUTES[name])
+    if raw in (None, ""):
+        return None
+    return str(raw).strip()
+
+
+def _meta_value(block_meta: dict[str, Any], name: str) -> Optional[str]:
+    raw = block_meta.get(name, block_meta.get(f"data-{name}"))
+    if raw in (None, ""):
+        return None
+    return str(raw).strip()
+
+
+def _resolve_simple(attribute: Optional[str], labels: list[dict[str, str]], block_meta: dict[str, Any], name: str, mapper) -> tuple[Any, str]:
+    """Apply the order attribute, aria, visible label, block metadata for one text field."""
+    return _pick([
+        (mapper(attribute) if attribute is not None else None, "attribute"),
+        (labels[0].get(name), "aria"),
+        (labels[1].get(name), "visible"),
+        (mapper(_meta_value(block_meta, name)) if _meta_value(block_meta, name) is not None else None, "metadata"),
+    ])
+
+
+def _resolve_version(attribute: Optional[str], labels: list[dict[str, str]], block_meta: dict[str, Any]) -> tuple[Any, str]:
+    return _pick([
+        (attribute, "attribute"),
+        (labels[0].get("version"), "aria"),
+        (labels[1].get("version"), "visible"),
+        (_meta_value(block_meta, "version"), "metadata"),
+    ])
+
+
+def _meta_time(block_meta: dict[str, Any], name: str, index: int) -> Optional[str]:
+    """Read a bound from the block metadata, then from its `times` list."""
+    value = block_meta.get(name)
+    if value in (None, ""):
+        times = block_meta.get("times") or []
+        value = times[index] if len(times) > index else None
+    if value in (None, ""):
+        return None
+    return str(value).strip()
+
+
+def _resolve_bounds(element: Tag, block_meta: dict[str, Any]) -> tuple[Optional[datetime], Optional[datetime], str, str, Optional[str]]:
+    """Resolve the validity window. Return start, end, start origin, end origin, bad raw value."""
+    timestamps = _collect_timestamps(element)
+    raison: Optional[str] = None
+
+    valide_de, from_origin = _pick([
+        (parse_utc(_attribute(element, "from")), "attribute"),
+        (timestamps[0] if timestamps else None, "time"),
+        (parse_utc(_meta_time(block_meta, "from", 0)), "metadata"),
+    ])
+    bad_from = _attribute(element, "from")
+    if valide_de is None and bad_from is not None:
+        raison = bad_from
+    elif valide_de is None and _meta_time(block_meta, "from", 0) is not None and from_origin == "metadata":
+        raison = _meta_time(block_meta, "from", 0)
+
+    valide_jusqua, until_origin = _pick([
+        (parse_utc(_attribute(element, "until")), "attribute"),
+        (timestamps[1] if len(timestamps) >= 2 else None, "time"),
+        (parse_utc(_meta_time(block_meta, "until", 1)), "metadata"),
+    ])
+    if valide_jusqua is None and raison is None:
+        bad_until = _attribute(element, "until")
+        if bad_until is not None:
+            raison = bad_until
+        elif until_origin == "metadata" and _meta_time(block_meta, "until", 1) is not None:
+            raison = _meta_time(block_meta, "until", 1)
+
+    return valide_de, valide_jusqua, from_origin, until_origin, raison
 
 
 def resolve(block: Any) -> Meta:
+    """Resolve the metadata of one candidate block."""
     element = _block_element(block)
     block_meta = getattr(block, "metadata", {}) if not isinstance(block, Tag) else {}
     if not isinstance(block_meta, dict):
         block_meta = {}
 
-    # Explicit attributes.
-    source_attr = element.get("data-source")
-    status_attr = element.get("data-status")
-    version_attr = element.get("data-version")
-    from_attr = element.get("data-from")
-    until_attr = element.get("data-until")
-
-    # Aria label text.
-    aria_text = None
-    if element.get("aria-label"):
-        aria_text = str(element.get("aria-label")).strip()
-    elif element.get("aria-labelledby"):
-        aria_text = _aria_text(element, "aria-labelledby")
-
-    # Visible label.
+    aria_text = _aria_label_text(element)
     visible = _visible_label(element)
+    labels = [parse_label(aria_text), parse_label(visible)]
 
-    provenance = {}
-    raison = None
-
-    # Source resolution.
-    source = None
-    if source_attr not in (None, ""):
-        source = _map_source(source_attr)
-        provenance["source"] = "attribute"
-    if source is None and aria_text:
-        parsed = parse_label(aria_text).get("source")
-        if parsed is not None:
-            source = parsed
-            provenance["source"] = "aria"
-    if source is None and visible:
-        parsed = parse_label(visible).get("source")
-        if parsed is not None:
-            source = parsed
-            provenance["source"] = "visible"
-    if source is None:
-        val = block_meta.get("source", block_meta.get("data-source"))
-        if val not in (None, ""):
-            source = _map_source(val)
-            provenance["source"] = "metadata"
-    if "source" not in provenance:
-        provenance["source"] = "none"
-
-    # Status resolution.
-    status = None
-    if status_attr not in (None, ""):
-        status = _map_status(status_attr)
-        provenance["status"] = "attribute"
-    if status is None and aria_text:
-        parsed = parse_label(aria_text).get("status")
-        if parsed is not None:
-            status = parsed
-            provenance["status"] = "aria"
-    if status is None and visible:
-        parsed = parse_label(visible).get("status")
-        if parsed is not None:
-            status = parsed
-            provenance["status"] = "visible"
-    if status is None:
-        val = block_meta.get("status", block_meta.get("data-status"))
-        if val not in (None, ""):
-            status = _map_status(val)
-            provenance["status"] = "metadata"
-    if "status" not in provenance:
-        provenance["status"] = "none"
-
-    # Version resolution.
-    version = None
-    if version_attr not in (None, ""):
-        version = str(version_attr).strip()
-        provenance["version"] = "attribute"
-    if version is None and aria_text:
-        parsed = parse_label(aria_text).get("version")
-        if parsed is not None:
-            version = parsed
-            provenance["version"] = "aria"
-    if version is None and visible:
-        parsed = parse_label(visible).get("version")
-        if parsed is not None:
-            version = parsed
-            provenance["version"] = "visible"
-    if version is None:
-        val = block_meta.get("version", block_meta.get("data-version"))
-        if val not in (None, ""):
-            version = str(val).strip()
-            provenance["version"] = "metadata"
-    if "version" not in provenance:
-        provenance["version"] = "none"
+    source, source_origin = _resolve_simple(_attribute(element, "source"), labels, block_meta, "source", map_source)
+    status, status_origin = _resolve_simple(_attribute(element, "status"), labels, block_meta, "status", map_status)
+    version, version_origin = _resolve_version(_attribute(element, "version"), labels, block_meta)
+    valide_de, valide_jusqua, from_origin, until_origin, raison = _resolve_bounds(element, block_meta)
 
     label = aria_text or visible
     if label is None and block_meta.get("info"):
         label = str(block_meta.get("info")).strip()
-
-    # Timestamps.
-    valide_de = None
-    valide_jusqua = None
-    from_origin = "none"
-    until_origin = "none"
-
-    if from_attr not in (None, ""):
-        raw = str(from_attr).strip()
-        valide_de = parse_utc(raw)
-        from_origin = "attribute"
-        if valide_de is None:
-            raison = raw
-
-    timestamps = _collect_timestamps(element)
-    if valide_de is None and timestamps:
-        valide_de = timestamps[0]
-        from_origin = "time"
-    if valide_jusqua is None and len(timestamps) >= 2:
-        valide_jusqua = timestamps[1]
-        until_origin = "time"
-
-    if valide_de is None and from_origin in ("none",):
-        fallback_from = block_meta.get("from")
-        if fallback_from in (None, ""):
-            times = block_meta.get("times") or []
-            fallback_from = times[0] if times else None
-        if fallback_from not in (None, ""):
-            raw = str(fallback_from).strip()
-            valide_de = parse_utc(raw)
-            from_origin = "metadata"
-            if valide_de is None and raison is None:
-                raison = raw
-
-    if until_attr not in (None, ""):
-        raw = str(until_attr).strip()
-        valide_jusqua = parse_utc(raw)
-        until_origin = "attribute"
-        if valide_jusqua is None and raison is None:
-            raison = raw
-    if valide_jusqua is None and until_origin == "none" and len(timestamps) < 2:
-        fallback_until = block_meta.get("until")
-        if fallback_until in (None, ""):
-            times = block_meta.get("times") or []
-            fallback_until = times[1] if len(times) >= 2 else None
-        if fallback_until not in (None, ""):
-            raw = str(fallback_until).strip()
-            valide_jusqua = parse_utc(raw)
-            until_origin = "metadata"
-            if valide_jusqua is None and raison is None:
-                raison = raw
-
-    provenance["valide_de"] = from_origin
-    provenance["valide_jusqua"] = until_origin
 
     meta = Meta(
         source=source,
@@ -458,21 +372,14 @@ def resolve(block: Any) -> Meta:
         valide_jusqua=valide_jusqua,
         label=label,
         ids=_element_id_list(element),
-        provenance=provenance,
+        provenance={
+            "source": source_origin,
+            "status": status_origin,
+            "version": version_origin,
+            "valide_de": from_origin,
+            "valide_jusqua": until_origin,
+        },
         raison=raison,
     )
     _warn_unresolved(meta)
     return meta
-
-
-# Aliases for callers/tests.
-def resolve_metadata(block: Any) -> Meta:
-    return resolve(block)
-
-
-def resolve_block(block: Any) -> Meta:
-    return resolve(block)
-
-
-def resolve_meta(block: Any) -> Meta:
-    return resolve(block)

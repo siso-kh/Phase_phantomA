@@ -8,8 +8,10 @@ import random
 import sys
 import time
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlsplit
+
+from .classify import classify_html
+from .paths import project_root
 
 DEFAULT_URL = "https://essths.studrz.com/securite/phrase-fantome"
 PROFILE_DIR_NAME = ".profile"
@@ -20,10 +22,6 @@ INTERSTITIAL_MARKERS = (
     "verify you are human",
     "cf-challenge",
 )
-
-
-def project_root() -> Path:
-    return Path(__file__).resolve().parents[2]
 
 
 def default_profile_dir() -> Path:
@@ -183,8 +181,6 @@ def run(url: str = DEFAULT_URL, profile_dir: Path | None = None, pretty: bool = 
 
             probe_body = curl_probe(url, cookies, user_agent)
             if probe_body is not None:
-                from .classify import classify_html
-
                 result = classify_html(probe_body)
                 print(json.dumps(result, ensure_ascii=False, indent=2 if pretty else None))
                 return 0
@@ -219,8 +215,6 @@ def run(url: str = DEFAULT_URL, profile_dir: Path | None = None, pretty: bool = 
                 pass
 
     try:
-        from .classify import classify_html
-
         result = classify_html(html)
     except Exception as exc:
         print(f"Parse error: {exc}", file=sys.stderr)

@@ -3,7 +3,6 @@
 from pathlib import Path
 
 from extract.classify import classify_html
-from extract.emit import classify_file
 
 
 SNAP = Path("data/snapshots")

@@ -1,0 +1,4 @@
+# Offline extractor, audit and tests. The live tools need requirements-live.txt.
+beautifulsoup4>=4.12
+pyyaml>=6.0
+jsonschema>=4.0

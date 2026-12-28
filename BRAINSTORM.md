@@ -43,7 +43,7 @@ Limits:
 
 Smallest prototype: a Python script that opens the page in the persistent
 profile, waits for `#sec-bulletin`, injects the same logic as
-`src/live_reader.js`, and prints the JSON.
+`phrase-fantome/tools/live_reader.js`, and prints the JSON.
 
 ### Option 2b — Chrome extension in the normal browser (works today)
 
@@ -64,7 +64,7 @@ it showed the JSON panel and copied the result.
 ## Option 3 — Saved page drop folder (no extra visit)
 
 A small helper in the student's browser saves the page HTML to a local folder
-(browser "Save page" or a bookmarklet). The local extractor `src/extract.py`
+(browser "Save page" or a bookmarklet). The local extractor `phrase-fantome/src/extract/`
 then handles the file, fully offline, with the full rule engine and tests.
 
 Why: zero extra site traffic, works today, and matches the snapshot design.

@@ -1,15 +1,32 @@
+"""Command line: exit codes, printed JSON, written file."""
+
+import json
+
 from extract.cli import main
 
-
-def test_cli_classify(tmp_path):
-    out = tmp_path / "out"
-    rc = main(["classify", "--file", "data/snapshots/01.html", "--out", str(out), "--pretty"])
-    assert rc == 0
+SNAPSHOT = "data/snapshots/01.html"
 
 
-def test_cli_help():
+def test_classify_writes_a_file(tmp_path, capsys):
+    assert main(["classify", "--file", SNAPSHOT, "--out", str(tmp_path), "--pretty"]) == 0
+    assert list(tmp_path.glob("*.json"))
+    json.loads(capsys.readouterr().out)
+
+
+def test_classify_without_out_prints(tmp_path, capsys):
+    assert main(["classify", "--file", SNAPSHOT]) == 0
+    assert json.loads(capsys.readouterr().out)["etat"] == "absente"
+    assert not list(tmp_path.glob("*.json"))
+
+
+def test_empty_out_prints(capsys):
+    assert main(["classify", "--file", SNAPSHOT, "--out", ""]) == 0
+    assert json.loads(capsys.readouterr().out)
+
+
+def test_no_command_prints_help():
     assert main([]) == 2
 
 
-def test_cli_error():
+def test_missing_file_returns_an_error():
     assert main(["classify", "--file", "nope.html"]) == 2
